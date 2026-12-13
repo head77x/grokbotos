@@ -68,12 +68,22 @@ json_string_ok() {
 
 write_manifest() {
     local id="$1" kind="$2" name="$3"
+    local exec_rel="${4:-}"
     if ! json_string_ok "$id" || ! json_string_ok "$kind" || ! json_string_ok "$name"; then
         fail 1 "bad_manifest" "refusing unsafe manifest fields"
     fi
-    cat >"${manifest_dir}/${id}.json" <<EOF
+    if [[ -n "$exec_rel" ]]; then
+        if ! json_string_ok "$exec_rel"; then
+            fail 1 "bad_manifest" "refusing unsafe manifest fields"
+        fi
+        cat >"${manifest_dir}/${id}.json" <<EOF
+{"id":"${id}","kind":"${kind}","name":"${name}","exec":"${exec_rel}"}
+EOF
+    else
+        cat >"${manifest_dir}/${id}.json" <<EOF
 {"id":"${id}","kind":"${kind}","name":"${name}"}
 EOF
+    fi
 }
 
 ok_line() {
@@ -197,7 +207,7 @@ cmd_local() {
     grokbot_under_dir "$dest" "$apps_dir" || fail 1 "bad_dest" "destination escaped the Apps directory"
     mkdir -p "$dest"
 
-    local exec_path=""
+    local exec_path="" stored_exec=""
     if [[ -d "$source" ]]; then
         if [[ -z "$exec_rel" ]]; then
             rm -rf -- "$dest"
@@ -219,6 +229,7 @@ cmd_local() {
         fi
         cp -a "${source}/." "$dest/"
         exec_path="${dest}/${exec_rel}"
+        stored_exec="$exec_rel"
         grokbot_under_dir "$exec_path" "$dest" || {
             rm -rf -- "$dest"
             fail 2 "bad_exec" "--exec escaped the app directory"
@@ -234,6 +245,7 @@ cmd_local() {
             fail 2 "bad_exec" "--exec is only used when --source is a directory"
         fi
         exec_path="${dest}/${id}"
+        stored_exec="$id"
         cp -a -- "$source" "$exec_path"
         chmod +x "$exec_path"
     else
@@ -241,18 +253,21 @@ cmd_local() {
         fail 2 "bad_source" "source must be a regular file or a directory"
     fi
 
+    # Launch through grokbot-local-run so the binary never starts with full
+    # user permissions. The relative exec path is stored in the manifest.
     local desktop="${desktop_dir}/grokbot-local-${id}.desktop"
     cat >"$desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Version=1.0
 Name=${name}
-Exec=${exec_path}
+Exec=/usr/local/bin/grokbot-local-run ${id}
 Terminal=false
 Categories=Utility;
 StartupWMClass=${id}
 EOF
-    write_manifest "$id" "local" "$name"
+    mkdir -p "${HOME}/.local/share/grokbot/local-data/${id}"
+    write_manifest "$id" "local" "$name" "$stored_exec"
     ok_line "$id" "local" "$name"
 }
 
@@ -306,11 +321,14 @@ cmd_remove() {
             valid_local_id "$id" || fail 1 "invalid_id" "manifest id is not a local id"
             local dest="${apps_dir}/${id}"
             local desktop="${desktop_dir}/grokbot-local-${id}.desktop"
-            if [[ -L "$dest" || -L "$desktop" ]]; then
+            local data_dir="${HOME}/.local/share/grokbot/local-data/${id}"
+            if [[ -L "$dest" || -L "$desktop" || -L "$data_dir" ]]; then
                 fail 1 "symlink" "refusing to delete a symlink"
             fi
             grokbot_under_dir "$dest" "$apps_dir" || fail 1 "bad_dest" "destination escaped the Apps directory"
+            grokbot_under_dir "$data_dir" "${HOME}/.local/share/grokbot/local-data" || fail 1 "bad_dest" "data directory escaped local-data"
             rm -rf -- "$dest"
+            rm -rf -- "$data_dir"
             rm -f -- "$desktop"
             ;;
         *)

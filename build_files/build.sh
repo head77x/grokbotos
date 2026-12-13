@@ -40,6 +40,7 @@ dnf5 install -y --disablerepo=fedora-cisco-openh264 \
     fcitx5-gtk \
     firefox \
     flatpak \
+    bubblewrap \
     fuzzel \
     foot \
     NetworkManager-wifi \

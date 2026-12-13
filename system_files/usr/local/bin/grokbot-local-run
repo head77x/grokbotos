@@ -1,0 +1,163 @@
+#!/bin/bash
+# Run one installed local app inside bubblewrap.
+#
+#   grokbot-local-run <id>
+#
+# Default sandbox (deny by default): the rest of $HOME is invisible; the app
+# may read/write only ~/Apps/<id> and ~/.local/share/grokbot/local-data/<id>.
+# Network is off. /dev is bwrap's minimal private set. Wayland socket and
+# session env are passed when present. If bubblewrap cannot start, fail —
+# never fall back to running unsandboxed.
+#
+# Spec: docs/GROKBOT_INSTALL.md (Phase D first slice)
+set -euo pipefail
+
+# shellcheck source=/dev/null
+source "${GROKBOT_LIB:-/usr/lib/grokbot/common.sh}"
+
+fail() {
+    printf 'grokbot-local-run: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    fail "usage: grokbot-local-run <id>"
+}
+
+[[ $# -eq 1 ]] || usage
+id="$1"
+[[ "$id" =~ ^[a-z][a-z0-9._-]{0,62}$ ]] || fail "invalid id"
+
+if [[ -z "${HOME:-}" || "$HOME" == "/" ]]; then
+    fail "HOME is missing"
+fi
+case "$HOME" in
+    *[[:space:]]* | *\"* | *\'*)
+        fail "HOME must not contain spaces or quotes"
+        ;;
+esac
+
+# No unsandboxed fallback: bubblewrap must be on PATH.
+if ! command -v bwrap >/dev/null 2>&1; then
+    fail "bubblewrap (bwrap) is not installed; refusing to run unsandboxed"
+fi
+
+apps_dir="${HOME}/Apps"
+app_dir="${apps_dir}/${id}"
+manifest="${HOME}/.local/share/grokbot/installed/${id}.json"
+data_dir="${HOME}/.local/share/grokbot/local-data/${id}"
+
+[[ -f "$manifest" && ! -L "$manifest" ]] || fail "not installed: ${id}"
+kind=$(sed -n 's/.*"kind":"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)
+[[ "$kind" == "local" ]] || fail "not a local app: ${id}"
+
+exec_rel=$(sed -n 's/.*"exec":"\([^"]*\)".*/\1/p' "$manifest" | head -n 1)
+if [[ -z "$exec_rel" ]]; then
+    # Installs from before this launcher stored no exec field; file installs
+    # used ~/Apps/<id>/<id>.
+    exec_rel="$id"
+fi
+case "$exec_rel" in
+    /* | *..* | *$'\n'* | *[[:space:]]*)
+        fail "manifest exec is not a safe relative path"
+        ;;
+esac
+[[ "$exec_rel" =~ ^[A-Za-z0-9._+/-]+$ ]] || fail "manifest exec contains a forbidden character"
+
+grokbot_under_dir "$app_dir" "$apps_dir" || fail "app directory escaped Apps"
+[[ -d "$app_dir" && ! -L "$app_dir" ]] || fail "app directory missing: ${app_dir}"
+
+exec_path="${app_dir}/${exec_rel}"
+grokbot_under_dir "$exec_path" "$app_dir" || fail "exec escaped the app directory"
+[[ -f "$exec_path" && ! -L "$exec_path" && -x "$exec_path" ]] || fail "exec is not an executable file inside the app directory"
+
+mkdir -p \
+    "${data_dir}/share" \
+    "${data_dir}/config" \
+    "${data_dir}/cache" \
+    "${data_dir}/state"
+chmod 700 "$data_dir"
+
+# Host paths the sandboxed process needs for a normal userspace binary.
+# Merged-/usr distros (Fedora, Ubuntu) have /bin → usr/bin symlinks; older
+# layouts still have real directories. Recreate whichever form the host uses.
+bwrap_args=(
+    --die-with-parent
+    --unshare-net
+    --unshare-pid
+    --proc /proc
+    --dev /dev
+    --tmpfs /tmp
+    --ro-bind /usr /usr
+)
+
+if [[ -d /etc ]]; then
+    bwrap_args+=(--ro-bind /etc /etc)
+fi
+
+for path in /bin /sbin /lib /lib64; do
+    if [[ -L "$path" ]]; then
+        bwrap_args+=(--symlink "$(readlink -- "$path")" "$path")
+    elif [[ -d "$path" ]]; then
+        bwrap_args+=(--ro-bind "$path" "$path")
+    fi
+done
+
+# Empty home: nothing from the real home is visible unless rebound below.
+bwrap_args+=(--tmpfs "$HOME")
+bwrap_args+=(--bind "$app_dir" "$app_dir")
+bwrap_args+=(--bind "$data_dir" "$data_dir")
+
+# Wayland: pass only the compositor socket (and its lock), not the rest of
+# XDG_RUNTIME_DIR (which holds sway IPC, secrets, other apps' sockets).
+runtime="${XDG_RUNTIME_DIR:-}"
+wayland="${WAYLAND_DISPLAY:-}"
+if [[ -n "$runtime" && -n "$wayland" ]]; then
+    case "$wayland" in
+        *[[:space:]]* | *..* | /*)
+            fail "WAYLAND_DISPLAY is not a safe socket name"
+            ;;
+    esac
+    sock="${runtime}/${wayland}"
+    if [[ -S "$sock" ]]; then
+        bwrap_args+=(--tmpfs "$runtime")
+        bwrap_args+=(--bind "$sock" "$sock")
+        if [[ -e "${sock}.lock" ]]; then
+            bwrap_args+=(--bind "${sock}.lock" "${sock}.lock")
+        fi
+    fi
+fi
+
+# Environment inside the sandbox. Clear the host env so HOME leaks (and
+# accidental tokens) do not pass through; set only what a GUI app needs.
+bwrap_args+=(--clearenv)
+bwrap_args+=(--setenv HOME "$HOME")
+bwrap_args+=(--setenv PATH /usr/bin:/bin)
+bwrap_args+=(--setenv XDG_DATA_HOME "${data_dir}/share")
+bwrap_args+=(--setenv XDG_CONFIG_HOME "${data_dir}/config")
+bwrap_args+=(--setenv XDG_CACHE_HOME "${data_dir}/cache")
+bwrap_args+=(--setenv XDG_STATE_HOME "${data_dir}/state")
+bwrap_args+=(--setenv GROKBOT_LOCAL_DATA "$data_dir")
+
+if [[ -n "${LANG:-}" ]]; then
+    bwrap_args+=(--setenv LANG "$LANG")
+fi
+if [[ -n "${LC_ALL:-}" ]]; then
+    bwrap_args+=(--setenv LC_ALL "$LC_ALL")
+fi
+if [[ -n "${LANGUAGE:-}" ]]; then
+    bwrap_args+=(--setenv LANGUAGE "$LANGUAGE")
+fi
+if [[ -n "$runtime" ]]; then
+    bwrap_args+=(--setenv XDG_RUNTIME_DIR "$runtime")
+fi
+if [[ -n "$wayland" ]]; then
+    bwrap_args+=(--setenv WAYLAND_DISPLAY "$wayland")
+    bwrap_args+=(--setenv XDG_SESSION_TYPE wayland)
+fi
+
+bwrap_args+=(--chdir "$app_dir")
+
+# exec replaces this shell: if bwrap cannot start, the process fails here
+# and never runs the app outside the sandbox.
+exec bwrap "${bwrap_args[@]}" -- "$exec_path"

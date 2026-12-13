@@ -1,6 +1,6 @@
 # Grok Bot OS — i386 (32-bit) edition
 
-Long-lived branch: **`edition/i386`**. It is never merged into `main`.
+Sources live in **`editions/i386/`** on `main`. The Fedora image build does not copy this folder; the i386 edition is a separate Debian live ISO.
 This is Roadmap Phase H: a browser-only Grok Bot for old 32-bit PCs
 (reference machine: HP Compaq nw8000, Pentium M, ≤2 GB RAM).
 
@@ -77,5 +77,4 @@ BIOS versions only; a CD always works. Wi-Fi: Intel PRO/Wireless 2200BG (ipw2200
 
 ## CI
 
-No GitHub Actions workflow on this branch yet. A future workflow would live only on
-`edition/i386`: run `editions/i386/build.sh` on `ubuntu-latest` and upload the ISO as an artifact.
+No GitHub Actions workflow for this edition yet. A future workflow would run `editions/i386/build.sh` on `ubuntu-latest` and upload the ISO as an artifact, without folding it into the Fedora image build.

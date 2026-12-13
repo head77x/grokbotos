@@ -53,12 +53,13 @@ fedora-bootc
 
 ## Phase D — Grok Bot이 만든 앱의 권한
 
-로컬 앱은 지금 사용자 `grokbot` 권한으로 그대로 실행된다. Flatpak 앱만 Flatpak 샌드박스를 탄다. 이 단계는 아직 없다.
+첫 슬라이스(코드, 셸 테스트): `grokbot-install local`이 쓰는 데스크톱 `Exec`는 `grokbot-local-run <id>`이고, 그 런처가 bubblewrap으로 앱을 실행한다. 기본은 deny-by-default다. 홈의 나머지, 네트워크, 호스트 장치는 막고, `~/Apps/<id>`와 `~/.local/share/grokbot/local-data/<id>`만 읽고 쓴다. Wayland 소켓과 세션 환경은 넘긴다. bubblewrap이 없으면 비샌드박스로 떨어지지 않고 실패한다. 이미지에 `bubblewrap` 패키지를 넣었다. **VM/실기에서 Wayland 창이 뜨는지는 미확인.** 이 Phase는 아직 완료가 아니다.
 
-- [ ] 로컬 앱의 기본 권한: 파일, 네트워크, 장치.
-- [ ] 격리 수단 선택 (bubblewrap, Flatpak 매니페스트, 또는 다른 것).
-- [ ] Grok Bot이 설치를 요청할 때 사용자가 권한을 볼 수 있는 경로.
-- [ ] 홈 디렉터리 전체를 지우는 테스트 앱이 막히는지 확인.
+- [x] 격리 수단: bubblewrap. `grokbot-local-run` (코드, 셸 테스트).
+- [x] 기본 권한(deny by default): 홈은 앱 디렉터리와 private data만, 네트워크 없음, `--dev` 최소 노드만, bwrap 실패 시 실행 거부 (코드, 셸 테스트).
+- [x] 홈의 다른 파일을 읽거나 지우려는 테스트 앱이 막히는지 (셸 테스트). **이미지 부팅 확인은 안 함.**
+- [ ] 네트워크·추가 파일 경로·장치를 허용하는 권한 모델.
+- [ ] 설치 시 사용자가 권한을 검토하는 UI. 이 슬라이스 범위 밖.
 
 **완료 기준:** Grok Bot이 만든 앱이 허용하지 않은 경로와 장치에 닿지 못한다.
 
@@ -125,17 +126,17 @@ Omarchy 4의 Reset Computer와 설치 때 새 주인에게 넘기는 흐름에�
 
 **상태.** 구현하지 않았다. 진단 명령, Containerfile 템플릿, 건강 확인 유닛, 롤백 경로, MOK 절차가 없다. 시험하지 않았다.
 
-## Phase H — 32비트(i386) 레거시 에디션 (나중에, 별도 브랜치)
+## Phase H — 32비트(i386) 레거시 에디션
 
-상태: **진행 중** (2026-10-25). 장기 브랜치 `edition/i386`에서 개발하며 `main`에는 합치지 않는다. 빌드와 설계는 그 브랜치의 `editions/i386/README.md`를 본다.
+상태: **진행 중**. i386 소스는 `main`의 [`editions/i386/`](../editions/i386/)에 있다. Fedora 이미지 빌드(`build_files/`, `system_files/`)는 그 폴더를 복사하지 않는다. 예전 장기 브랜치 `edition/i386` 문구는 폐기했다(소스가 main에 합쳐진 뒤).
 
-- 베이스: Debian 12 bookworm i386 (trixie는 i386 커널이 없음), non-PAE `linux-image-686`, sway(pixman) + Firefox ESR + fcitx5-hangul, 라이브 ISO.
+- 베이스: Debian 12 bookworm i386 (trixie는 i386 커널이 없음), non-PAE `linux-image-686`, sway(pixman) + Firefox ESR + fcitx5-hangul, 라이브 ISO. 설계·빌드·측정은 `editions/i386/README.md`.
 
 - **동기:** 20년 가까이 된 PC에서도 Grok Bot을 쓰게 한다. 예: HP Compaq nw8000 (Pentium M, 32비트, 최대 RAM 2GB).
-- **방식:** 32비트 베이스(예: Debian i386) 위에 브라우저만 있는 가벼운 키오스크. Firefox가 Grok Bot 웹 앱을 띄운다. Fedora와 Chromium/Electron은 32비트 지원을 끊었기 때문이다.
+- **방식:** 32비트 베이스(Debian i386) 위에 브라우저만 있는 가벼운 키오스크. Firefox가 Grok Bot 웹 앱을 띄운다. Fedora와 Chromium/Electron은 32비트 지원을 끊었기 때문이다.
 - **한계:**
   - bootc 업데이트 없음.
-  - grokbotd, 동의(consent) 창, Dock, 한글 입력기(IME) 연동은 처음에는 없다.
+  - grokbotd, 동의(consent) 창, Dock은 없다. (IME는 i386 에디션에 fcitx5로 들어 있다.)
   - Firefox 32비트 지원이 언제까지 이어질지 확인해야 한다.
   - RAM 2GB에서 성능을 실측해야 한다.
 
