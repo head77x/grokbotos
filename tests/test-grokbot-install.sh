@@ -92,8 +92,9 @@ printf '#!/bin/sh\necho hi\n' >"${tmp}/hello"
 "$install_bin" local --id hello --name "안녕" --source "${tmp}/hello" >"${tmp}/local.out"
 [[ -x "${HOME}/Apps/hello/hello" ]]
 assert_file "${HOME}/.local/share/applications/grokbot-local-hello.desktop"
-assert_contains "${HOME}/.local/share/applications/grokbot-local-hello.desktop" "Exec=${HOME}/Apps/hello/hello"
+assert_contains "${HOME}/.local/share/applications/grokbot-local-hello.desktop" "Exec=/usr/local/bin/grokbot-local-run hello"
 assert_contains "${HOME}/.local/share/applications/grokbot-local-hello.desktop" "Name=안녕"
+assert_contains "${HOME}/.local/share/grokbot/installed/hello.json" '"exec":"hello"'
 
 ln -s "${tmp}/hello" "${tmp}/link"
 run_fail local --id linky --name Link --source "${tmp}/link"

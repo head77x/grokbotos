@@ -72,6 +72,7 @@ Grok Bot이 이미 디스크에 만들어 둔 파일이나 디렉터리를 사�
 ~/Apps/<id>/
 ~/.local/share/applications/grokbot-local-<id>.desktop
 ~/.local/share/grokbot/installed/<id>.json
+~/.local/share/grokbot/local-data/<id>/
 ```
 
 `<id>`는 `^[a-z][a-z0-9._-]{0,62}$`다.
@@ -82,9 +83,23 @@ Grok Bot이 이미 디스크에 만들어 둔 파일이나 디렉터리를 사�
 
 심볼릭 링크인 소스, 또는 디렉터리 안의 심볼릭 링크는 거부한다.
 
-이미 같은 id가 있으면 거부한다. `remove` 뒤에 다시 설치한다.
+이미 같은 id가 있으면 거부한다. `remove` 뒤에 다시 설치한다. `remove`는 앱 디렉터리, 데스크톱 파일, 매니페스트, `local-data/<id>`를 지운다.
 
-데스크톱 파일의 `Exec`는 홈 안의 절대 경로다. `HOME`에 공백이나 따옴표가 있으면 명령 전체가 거부된다. `grokbot` 홈(`/var/home/grokbot`)은 해당하지 않는다.
+데스크톱 파일의 `Exec`는 `/usr/local/bin/grokbot-local-run <id>`다. 바이너리 경로를 직접 넣지 않는다. 매니페스트 JSON에 상대 실행 경로 `"exec"`를 넣는다. `HOME`에 공백이나 따옴표가 있으면 명령 전체가 거부된다. `grokbot` 홈(`/var/home/grokbot`)은 해당하지 않는다.
+
+### 실행 (`grokbot-local-run`)
+
+`grokbot-local-run <id>`가 설치된 로컬 앱을 bubblewrap 안에서 실행한다. 구현: `/usr/local/bin/grokbot-local-run`. 이미지에 `bubblewrap` 패키지가 있다.
+
+기본 샌드박스(deny by default):
+
+- 홈의 나머지는 보이지 않는다. 앱은 `~/Apps/<id>`와 `~/.local/share/grokbot/local-data/<id>`만 읽고 쓴다. XDG 데이터/설정/캐시/상태 변수도 그 private data 아래로 보낸다.
+- 호스트 `/dev`를 넘기지 않는다. bwrap의 최소 `--dev` 노드만 있다.
+- 네트워크는 끈다(`--unshare-net`).
+- Wayland 소켓(`$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`)과 창에 필요한 세션 환경은 넘긴다. `XDG_RUNTIME_DIR`의 나머지(sway IPC 등)는 넘기지 않는다.
+- `bwrap`가 없거나 샌드박스를 못 올리면 실패한다. 비샌드박스 실행으로 떨어지지 않는다.
+
+이 슬라이스에 없는 것: 설치 때 권한 확인 UI, 네트워크·추가 경로·장치 허용, Flatpak과 같은 세분 권한 모델.
 
 ## 앱 전환
 
@@ -101,6 +116,6 @@ Grok Bot 자신은 `grokbot-kiosk`가 다시 띄운다. Alt+F4로 닫혀도 1초
 
 ## 아직 하지 않는 것
 
-로컬 앱은 `grokbot` 사용자 권한으로 실행된다. 파일시스템 격리, 네트워크 차단, 장치 차단은 없다. Flatpak으로 설치한 앱만 Flatpak 샌드박스를 탄다. 이 차이는 Phase D에서 다룬다. 지금 헬퍼를 샌드박스라고 보면 안 된다.
+로컬 앱의 기본 bubblewrap 격리는 Phase D 첫 슬라이스로 들어 있다(위 "실행" 절). 아직 없는 것: 설치 시 권한 검토 UI, 네트워크·홈 밖 경로·추가 장치를 열어 주는 권한 모델, Flatpak 수준의 세분 권한. Flatpak으로 설치한 앱은 계속 Flatpak 샌드박스를 탄다.
 
-이 명령은 앱을 실행하지 않는다. 복사하고 데스크톱 파일만 쓴다. 실행은 fuzzel 또는 사용자가 고른 런처가 한다.
+`grokbot-install` 자체는 앱을 실행하지 않는다. 복사하고 데스크톱 파일만 쓴다. 실행은 fuzzel(또는 사용자가 고른 런처) → `grokbot-local-run`이다.
