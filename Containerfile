@@ -10,11 +10,15 @@ COPY grokbot-app /grokbot-app
 # from ghcr.io/ublue-os/base-main (2026-07-09): base-main is amd64-only,
 # which blocks building/testing this image on arm64 (e.g. Apple Silicon
 # Macs via UTM). See docs/DECISIONS.md for the full history.
-# Pinned by digest (security review #8): the multi-arch index that
-# quay.io/fedora/fedora-bootc:latest pointed to on 2026-10-24. To update,
-# resolve the tag again and replace the digest in one reviewed commit:
-#   skopeo inspect --raw docker://quay.io/fedora/fedora-bootc:latest | sha256sum
-FROM quay.io/fedora/fedora-bootc:latest@sha256:1a17d180491130098b6881300ff3bbe74d37cc40968af4fbf3d5945a9779bb73
+# Pinned by digest (security review #8). The previous :latest pin
+# (sha256:1a17d180…9779bb73 from 2026-10-24) is gone from quay
+# (manifest unknown). This pin is the Fedora 44 multi-arch index
+# (version 44.20261212.0, amd64 + arm64) as of 2026-12-12, chosen so
+# the image stays on Fedora 44 instead of following :latest to Fedora 45.
+# To update, resolve the tag again and replace the digest in one reviewed
+# commit:
+#   skopeo inspect --raw docker://quay.io/fedora/fedora-bootc:44 | sha256sum
+FROM quay.io/fedora/fedora-bootc:44@sha256:67036f9a2e74ec4817e8fe724bf9309cd3e1557c7752bee3046f971aec51cb34
 
 # Grok Bot Linux app. Empty SOURCE selects the pinned RPM for TARGETARCH
 # (amd64 and arm64). GROKBOT_DISABLE_BUNDLED_APP=1 keeps the placeholder.
